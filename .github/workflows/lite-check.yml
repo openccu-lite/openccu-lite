@@ -75,6 +75,8 @@ jobs:
         run: sh scripts/testcases/lite-efi-boot-guard-test.sh
       - name: irqbalance leaves the IRQs alone whose affinity the kernel fixes
         run: sh scripts/testcases/lite-irqbalance-test.sh
+      - name: occulited and lighttpd keep their memory under pressure
+        run: sh scripts/testcases/lite-memory-low-test.sh
       - name: The boot script is the product's boot.cmd
         run: sh scripts/testcases/lite-bootscr-check-test.sh
       - name: The Pi 4/5 bootloader update is offered, not flashed

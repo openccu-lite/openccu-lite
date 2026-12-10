@@ -99,6 +99,9 @@ jobs:
       - name: irqbalance leaves the IRQs alone whose affinity the kernel fixes
         # task 346: lite-irqbalance bans what refuses a write of its own mask; no boot warning per IRQ
         run: sh scripts/testcases/lite-irqbalance-test.sh
+      - name: occulited and lighttpd keep their memory under pressure
+        # occulited task 212: system.slice's MemoryLow= covers what its units ask for
+        run: sh scripts/testcases/lite-memory-low-test.sh
       - name: The boot script is the product's boot.cmd
         # task 325: images/boot.scr made from an older boot.cmd (a warm tree does not rerun
         # host-uboot-tools' mkimage step) is found before the build - the Makefile rebuilds the
