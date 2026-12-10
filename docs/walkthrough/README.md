@@ -486,7 +486,7 @@ wo das System den Teil hat.
 ## Beispiele für Funk-Konfigurationen
 
 Wie Schnittstellen und LAN-Geräte bei einer bestimmten Hardware aussehen, zeigen diese Bilder von echten Systemen: das
-erste Beispiel mit `2.1.0-rc.1`, die beiden anderen noch mit `1.0.0-rc.0` (die Seiten sehen seitdem fast gleich aus).
+erste Beispiel mit `2.1.0-rc.1`, die beiden anderen mit `2.2.0`.
 Seriennummern, SGTINs, Funkadressen, MAC- und IP-Adressen sind unkenntlich gemacht.
 
 ### HmIP-RFUSB mit einem HmIP-Access-Point
