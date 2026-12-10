@@ -181,7 +181,7 @@ Für Automationen gibt es mehrere Wege nebeneinander. Welcher passt, entscheidet
   Bedienoberfläche mit Charts
 - [ccu-addon-battery](https://github.com/hobbyquaker/ccu-addon-battery) - Batteriewechsel erkennen, Statistiken zu
   Batterien
-- [ccu-addon-longpressdim](https://github.com/hobbyquaker/ccu-addon-longpressdim) - Dimmen mit langem Tastendruck über
+- [ccu-addon-longpressdim](https://github.com/homematic-community/ccu-addon-longpressdim) - Dimmen mit langem Tastendruck über
   Schnittstellengrenzen hinweg
 - [ccu-addon-mosquitto](https://github.com/homematic-community/ccu-addon-mosquitto) - MQTT-Broker
 

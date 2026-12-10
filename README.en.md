@@ -176,7 +176,7 @@ There are several ways to automate, side by side. Which one fits is everyone's o
 - [ccu-addon-mui](https://github.com/firsttris/ccu-addon-mui) - managing devices and direct links, a modern user
   interface with charts
 - [ccu-addon-battery](https://github.com/hobbyquaker/ccu-addon-battery) - detecting battery changes, battery statistics
-- [ccu-addon-longpressdim](https://github.com/hobbyquaker/ccu-addon-longpressdim) - dimming with a long key press across
+- [ccu-addon-longpressdim](https://github.com/homematic-community/ccu-addon-longpressdim) - dimming with a long key press across
   interface boundaries
 - [ccu-addon-mosquitto](https://github.com/homematic-community/ccu-addon-mosquitto) - MQTT broker
 
