@@ -380,6 +380,13 @@ rc=$(fw /userfs/tmp/update.zip)
 grep -q 'zip identified, unarchiving' "$W/run.log" && ok "9 unpacked as upstream does" || bad "9 $(log1)"
 grep -q 'read from the archive' "$W/run.log" && bad "9 streamed without a checksum" || ok "9 not streamed"
 [ "$rc" = 0 ] && root_is "$W/new.img" && [ "$(sum_part "${LOOP}p1")" = "$NEW_BOOT" ] && ok "9 and installed: both partitions are the image's" || bad "9 rc $rc: $(log1)"
+# OpenCCU #4741: the image is unpacked as a sparse file where dd has conv=sparse (GNU's here; the
+# recovery's busybox has it by its patch, the container's busybox has not and writes every block)
+if [ "$KIND" = gnu ]; then
+  # shellcheck disable=SC2046 # two numbers, split on purpose
+  set -- $(sed -n 's/.*[^0-9]\([0-9][0-9]*\) bytes image (\([0-9][0-9]*\) bytes allocated).*/\1 \2/p' "$W/run.log" | head -n 1)
+  [ -n "${2:-}" ] && [ "$2" -lt "$1" ] && ok "9 the image unpacked sparse: $2 of $1 bytes allocated" || bad "9 not unpacked sparse: $(log1)"
+fi
 }
 case9
 

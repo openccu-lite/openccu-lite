@@ -65,6 +65,10 @@ jobs:
         # the guard the lite post-build runs: every option of lite.config and lite-systemd.config is
         # in each kernel .config as the fragment says (the io controller for the write accounting too)
         run: sh scripts/testcases/lite-kernel-fragment-guard-test.sh
+      - name: The recovery kernels turn off what the image kernels turn off
+        # the guard the lite post-build runs on the recovery's nested build: kernel/6.18/lite-recovery.config
+        # (SCTP and XFS off, the same off-switches as lite.config) in each lite product's recovery kernel
+        run: sh scripts/testcases/lite-recovery-kernel-guard-test.sh
       - name: The x86_64 image boots with a BIOS and with UEFI
         # the guard the lite post-image runs on the finished image (GRUB in the MBR and behind it,
         # GRUB's EFI binary and the one grub.cfg in bootfs, EFI kernels), and the wiring behind it
@@ -197,6 +201,10 @@ jobs:
       - name: The recovery's action CGIs refuse GET and cross-site POSTs and run one at a time
         # B-375, upstream's test of OpenCCU #4780 on openccu-lite's paths
         run: python3 scripts/testcases/build/test_recovery_actions.py -v
+      - name: The recovery unpacks an update image as a sparse file
+        # upstream's test of OpenCCU #4741 (dd conv=sparse) on openccu-lite's fwinstall.sh, the streamed
+        # release zip left alone, and the BusyBox patch applied once per lite product and in the recovery
+        run: python3 scripts/testcases/build/test_fwinstall_sparse.py -v
       - name: The dwc_otg bounce buffers of the Raspberry Pi kernel patch, under AddressSanitizer
         # B-389, upstream's test of OpenCCU #4865 (board/rpi5/patches/linux/0006-…); skipped without a C compiler
         run: python3 scripts/testcases/build/test_dwc_otg_bounce.py -v

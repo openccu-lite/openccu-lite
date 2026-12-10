@@ -62,7 +62,7 @@ fi=$(sed -n '/^fwinstall()$/,/^}$/p' "$FW")
 # fwprepare: the new branch before upstream's, which is still there and still unpacks
 echo "$fp" | awk '/zip_stream_probe "\$\{filename\}"/ && !a { a = NR } /echo -ne "zip identified, "$/ && !b { b = NR } END { exit !(a && b && a < b) }' \
   && ok "fwprepare asks zip_stream_probe before upstream's zip branch" || bad "the stream branch is not before upstream's zip branch"
-echo "$fp" | grep -q '/usr/bin/unzip -q -o -d "${TMPDIR}" "${filename}"' && ok "upstream's branch still unpacks what the probe does not take" || bad "upstream's unpacking is gone"
+echo "$fp" | grep -q 'unzip_firmware_retry "${filename}" "${TMPDIR}"' && ok "upstream's branch still unpacks what the probe does not take (sparse, OpenCCU #4741)" || bad "upstream's unpacking is gone"
 echo "$fp" | grep -q 'zip_stream_verify "${filename}"' && ok "the image is verified in fwprepare, before the update is linked" || bad "no zip_stream_verify in fwprepare"
 echo "$fp" | awk '/zip_stream_verify "\$\{filename\}"/ && !v { v = NR } /ln -sfn "\$\{TMPDIR\}" \/usr\/local\/.firmwareUpdate/ && !l { l = NR } END { exit !(v && l && v < l) }' \
   && ok "and the link comes after it" || bad "the update is linked before the image is verified"

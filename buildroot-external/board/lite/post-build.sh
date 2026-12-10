@@ -345,6 +345,11 @@ fi
 # the io controller occulited's write accounting reads.
 "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/lite-kernel-fragment-guard.sh" "${BUILD_DIR}"
 
+# And the recovery that the image carries has its kernel as kernel/6.18/lite-recovery.config says:
+# what lite.config turns off for the image (SCTP, XFS) does not come back with the recovery kernel,
+# whose config lists upstream's fragments.
+"$(cd "$(dirname "$0")/../../.." && pwd)/scripts/lite-recovery-kernel-guard.sh" "${BUILD_DIR}" "${BR2_CONFIG}"
+
 # And the binaries carry what the build flags promise: PIE, RELRO (full for lighttpd and its
 # modules, busybox, chronyd, sshd, systemd, the tclrega shim), a non-executable stack, the stack
 # protector and FORTIFY; occulited a static executable. A package rebuilt without them - a bump, a
