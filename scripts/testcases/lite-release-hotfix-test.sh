@@ -41,9 +41,22 @@ mkrepo() { # LITE-VERSION's VERSION [release version] -> $SHA, a build tree at i
   printf 'VERSION=3.89.11\nLITE=%s\n' "$rv" >"$tg/VERSION"
   printf '{"metadata":{"component":{"version":"%s","properties":[{"name":"openccu-lite:product","value":"%s"}]}},"components":[{"name":"occulited","bom-ref":"occulited@%s"}]}\n' \
     "$rv" "$P" "$PIN" | gzip >"$tg/usr/share/openccu-lite/sbom.cdx.json.gz"
+  # the zip carries the image's .sha256 (the restore gate reads it, task 537); the image is a stand-in
+  python3 - "$T/tree/release/openccu-lite-$P-$rv.zip" "openccu-lite-$P-$rv.img" <<'PY' || { echo "zip setup failed"; exit 2; }
+import hashlib, sys, zipfile
+img = b"an image\n"
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.writestr(sys.argv[2], img)
+    z.writestr(sys.argv[2] + ".sha256", hashlib.sha256(img).hexdigest() + "  " + sys.argv[2] + "\n")
+PY
+  echo "openccu-lite-$P-$rv.ova" >"$T/tree/release/openccu-lite-$P-$rv.ova"
   for f in "openccu-lite-$P-$rv.zip" "openccu-lite-$P-$rv.ova"; do
-    echo "$f" >"$T/tree/release/$f"; (cd "$T/tree/release" && sha256sum "$f" >"$f.sha256")
+    (cd "$T/tree/release" && sha256sum "$f" >"$f.sha256")
   done
+  # the pass record of the backup/restore round trip for this image
+  mkdir -p "$T/tree/build-$P/images"
+  printf 'version=%s\nimage_sha256=%s\nfrom=1.0.0\nat=2026-12-10T00:00:00+00:00\n' "$rv" \
+    "$(printf 'an image\n' | sha256sum | cut -c1-64)" >"$T/tree/build-$P/images/qemu-restore.pass"
 }
 
 # the GitHub API stand-in: compare answers "ahead" for the branches in $T/branches, 404 otherwise;
@@ -108,6 +121,28 @@ run 1.2.2 hotfix-1.3
 mkrepo 1.3.0-beta 1.3.0-beta.0
 run 1.3.0-beta.0 hotfix-1.3
 [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q "GitHub's main do not contain" && ok "a prerelease is never a hotfix" || bad "1.3.0-beta.0 in hotfix-1.3: rc $rc: $out"
+
+# task 537: the ova image needs the pass record of the backup/restore round trip - of this version
+# and of the image in this round's zip
+mkrepo 1.2.2
+run 1.2.2 main
+printf '%s\n' "$out" | grep -q "the backup/restore round trip passed on this image (1.0.0 -> 1.2.2" \
+  && ok "the restore pass record is read" || bad "no restore pass line: $out"
+rec="$T/tree/build-$P/images/qemu-restore.pass"
+rm -f "$rec"
+run 1.2.2 main
+[ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q "no pass record of the backup/restore round trip" \
+  && ok "no restore pass record: refused" || bad "no restore pass record: rc $rc: $out"
+mkrepo 1.2.2
+sed -i 's/^version=.*/version=1.2.1/' "$rec"
+run 1.2.2 main
+[ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q "pass record is for 1.2.1, not 1.2.2" \
+  && ok "a restore pass record of another version: refused" || bad "restore record of another version: rc $rc: $out"
+mkrepo 1.2.2
+sed -i 's/^image_sha256=.*/image_sha256=0000000000000000000000000000000000000000000000000000000000000000/' "$rec"
+run 1.2.2 main
+[ "$rc" = 1 ] && printf '%s\n' "$out" | grep -q "pass record is for another image" \
+  && ok "a restore pass record of another image: refused" || bad "restore record of another image: rc $rc: $out"
 
 # the tree by version and branch, without TREE
 runroot() { # version branches...: as run, TREE unset, TREE_ROOT=$T/root

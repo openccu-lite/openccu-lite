@@ -12,6 +12,12 @@ on:
       product:
         description: Product to build
         default: x86_64-ova
+      restore_to:
+        description: "Instead of a build: the QEMU backup/restore round trip onto this release tag (e.g. v2.2.0), from restore_from"
+        default: ''
+      restore_from:
+        description: "With restore_to: the previous release tag (empty: the newest release before restore_to)"
+        default: ''
 
 permissions:
   contents: read
@@ -247,8 +253,12 @@ jobs:
         # B-306: a STAGE of its own goes on every exit, a failure while staging too; one given stays
         run: sh scripts/testcases/lite-release-stage-test.sh
       - name: The GitHub release script takes main or the version's hotfix branch
-        # a patch release X.Y.Z from GitHub's hotfix-X.Y (the guard's --hotfix push), nothing else
+        # a patch release X.Y.Z from GitHub's hotfix-X.Y (the guard's --hotfix push), nothing else;
+        # and the ova image's pass record of the backup/restore round trip (task 537)
         run: sh scripts/testcases/lite-release-hotfix-test.sh
+      - name: The QEMU backup/restore round trip's fixtures
+        # task 537: synthetic, byte-identical on every run, a CCU3 backup occulited takes for one
+        run: sh scripts/testcases/lite-qemu-restore-fixtures-test.sh
       - name: The QEMU test's addon e2e waits for GitHub's rate limit
         # task 310: the addon e2e reads GitHub's budget for the address first and waits for the reset
         # within a bound, instead of failing on the rate limit
@@ -354,10 +364,10 @@ jobs:
 
   build:
     # Manual only: a full image build is hours, and it should not race a push.
-    if: github.event_name == 'workflow_dispatch' && github.server_url != 'https://github.com'
+    if: github.event_name == 'workflow_dispatch' && github.server_url != 'https://github.com' && inputs.restore_to == ''
     needs: check
     runs-on: buildroot
-    timeout-minutes: 300
+    timeout-minutes: 420
     steps:
       - uses: actions/checkout@v5
       - name: Determine parallelism
@@ -395,8 +405,27 @@ jobs:
         run: |
           LITE_QEMU_BOOT=disk LITE_QEMU_RECOVERY=1 LITE_QEMU_ADDONS= scripts/lite-qemu-test.sh "build-${{ inputs.product }}/images/sdcard.img" 18092
           LITE_QEMU_FIRMWARE=uefi LITE_QEMU_BOOT=disk LITE_QEMU_RECOVERY=1 LITE_QEMU_ADDONS= scripts/lite-qemu-test.sh "build-${{ inputs.product }}/images/sdcard.img" 18094
+      - name: Backup and restore round trip from the previous release (x86_64-ova)
+        if: inputs.product == 'x86_64-ova'
+        # task 537: a backup made on the newest GitHub release before this image (names and
+        # taxonomy, an addon, the radio identity files) restored on this image, and a synthetic
+        # CCU3 backup imported; the pass record beside sdcard.img is what lite-release-github.sh
+        # asks for before it releases the image
+        run: scripts/lite-qemu-restore-test.sh "build-${{ inputs.product }}/images/sdcard.img" "" 18096
       - name: Report
         if: always()
         run: |
           ls -la build-${{ inputs.product }}/images/ 2>/dev/null || true
           df -h /ssd
+
+  restore:
+    # Manual only: the backup/restore round trip between two published releases, without a build
+    # (task 537) - the round trip's own test, and a check of a release after the fact
+    if: github.event_name == 'workflow_dispatch' && github.server_url != 'https://github.com' && inputs.restore_to != ''
+    needs: check
+    runs-on: buildroot
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - name: Backup and restore round trip ${{ inputs.restore_from }} -> ${{ inputs.restore_to }}
+        run: scripts/lite-qemu-restore-test.sh "${{ inputs.restore_to }}" "${{ inputs.restore_from }}" 18096

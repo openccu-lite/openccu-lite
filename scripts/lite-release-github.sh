@@ -17,6 +17,9 @@
 #   - takes the pinned occulited's API documents (OpenAPI, AsyncAPI, lite-rpc's method catalogue)
 #     from its source in the build tree, with their versions set, each with its .sha256;
 #   - writes SHA256SUMS over all of them;
+#   - refuses an x86_64-ova image without the pass record of the QEMU backup/restore round trip
+#     (task 537: build-x86_64-ova/images/qemu-restore.pass, written by lite-qemu-restore-test.sh,
+#     naming this version and the sha256 of the image in this round's zip);
 #   - creates the draft release v<version> on the commit (a prerelease while the version has one),
 #     its body a short header plus GitHub's generated notes, and uploads every file: an asset of the
 #     same name is deleted first, three tries, and the uploaded size and GitHub's sha256 digest must
@@ -119,6 +122,17 @@ PY
     (cd "$TREE/release" && sha256sum -c --quiet "$f.sha256") || fail "$P: $f does not match its .sha256"
     printf '%s\n%s\n' "$TREE/release/$f" "$TREE/release/$f.sha256" >> "$STAGE/assets"
   done
+  # task 537: the ova image passed the QEMU backup/restore round trip (lite-qemu-restore-test.sh):
+  # its pass record names this version and the sha256 of the image inside this round's zip
+  if [ "$P" = x86_64-ova ]; then
+    rec="$TREE/build-$P/images/qemu-restore.pass"
+    [ -f "$rec" ] || fail "$P: no pass record of the backup/restore round trip ($rec): run scripts/lite-qemu-restore-test.sh build-$P/images/sdcard.img in the build tree first"
+    img_sum=$(unzip -p "$TREE/release/openccu-lite-$P-$V.zip" "openccu-lite-$P-$V.img.sha256" 2>/dev/null | cut -c1-64)
+    [ -n "$img_sum" ] || fail "$P: openccu-lite-$P-$V.zip has no openccu-lite-$P-$V.img.sha256"
+    [ "$(sed -n 's/^version=//p' "$rec")" = "$V" ] || fail "$P: the backup/restore pass record is for $(sed -n 's/^version=//p' "$rec"), not $V: run the round trip on this round's image"
+    [ "$(sed -n 's/^image_sha256=//p' "$rec")" = "$img_sum" ] || fail "$P: the backup/restore pass record is for another image than the one in openccu-lite-$P-$V.zip: run the round trip on this round's image"
+    say "$P: the backup/restore round trip passed on this image ($(sed -n 's/^from=//p' "$rec") -> $V, $(sed -n 's/^at=//p' "$rec"))"
+  fi
   printf '%s\n%s\n' "$STAGE/openccu-lite-$P-$V.cdx.json" "$STAGE/openccu-lite-$P-$V.cdx.json.sha256" >> "$STAGE/assets"
   # the kernel sources the product compiled, beside its SBOM (lite-sbom.py --kernel-files): the CVE
   # report reads it. A product without a kernel (a container image) has none; a product whose SBOM

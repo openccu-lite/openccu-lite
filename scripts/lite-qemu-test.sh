@@ -58,6 +58,18 @@
 #                             off and starts the updated disk under the other firmware: an installation
 #                             from before UEFI support boots with UEFI after its update.
 #
+# LITE_QEMU_RESTORE_FROM=<image of the previous release> (task 537) runs the backup/restore round trip
+# instead of the phases below, all disk boots: the previous release (N-1) gets the first account,
+# HmIP none, names and a taxonomy (PUT /api/meta/v1/import), the test's own addon package
+# (POST /addons/install, no GitHub) and synthetic radio identity files, and makes a backup that the
+# script downloads; a fresh copy of <sdcard.img> (N) restores it (/restore/check, /restore/apply) and
+# must come back with the names, the addon running with its data, the identity files byte-equal,
+# occulited and hmipserver up and no failed unit; another fresh copy imports a synthetic CCU3 backup
+# (lite-qemu-restore-fixtures.py, signed in the guest with crypttool) through /restore/import-devices.
+# A pass writes LITE_QEMU_RESTORE_PASS (version, the image's sha256, N-1's version), the record
+# lite-release-github.sh asks for. lite-qemu-restore-test.sh fetches N-1 from GitHub and runs this.
+# LITE_QEMU_ACCEL=kvm runs any mode with KVM instead of TCG (a workstation; the CI runs TCG).
+#
 # LITE_QEMU_FIRSTBOOT_RUNS=<n> (B-368) boots the image's first boot <n> times, each from a fresh copy
 # with the grown disk, and nothing else: the userfs resize (S03) and the factory reset (S04) of a
 # fresh image run on every one of them. A run passes when both ran, /usr/local is mounted and
@@ -306,6 +318,9 @@ case "$FIRMWARE" in bios|uefi) ;; *) say "LITE_QEMU_FIRMWARE is bios or uefi, no
 case "$BOOTVIA" in kernel|disk) ;; *) say "LITE_QEMU_BOOT is kernel or disk, not '$BOOTVIA'"; exit 1;; esac
 [ "$SYSTEMD" = 1 ] || BOOTVIA=disk  # a busybox image has always booted through its GRUB
 UPDATE_ZIP=${LITE_QEMU_UPDATE:-}
+# the backup/restore round trip boots two images through their own GRUB (task 537)
+RESTORE_FROM=${LITE_QEMU_RESTORE_FROM:-}
+if [ -n "$RESTORE_FROM" ]; then BOOTVIA=disk; fi
 if [ "${LITE_QEMU_RECOVERY:-0}" = 1 ] || [ -n "$UPDATE_ZIP" ]; then
   [ "$SYSTEMD" = 1 ] && [ "$BOOTVIA" = disk ] || { say "LITE_QEMU_RECOVERY and LITE_QEMU_UPDATE need LITE_QEMU_BOOT=disk (GRUB chooses the recovery system) and a systemd image"; exit 1; }
   [ -z "$UPDATE_ZIP" ] || [ -f "$UPDATE_ZIP" ] || { say "LITE_QEMU_UPDATE: $UPDATE_ZIP is not a file"; exit 1; }
@@ -661,8 +676,11 @@ qemu_start() {
       -append "root=PARTUUID=deedbeef-02 rootfstype=ext4 fsck.repair=yes console=tty2 ro rootwait rootdelay=5 init_on_alloc=1 init_on_free=1 slab_nomerge net.ifnames=0 $TEST_CMDLINE")
   fi
   rm -f "$WORK/qemu.pid"
+  # LITE_QEMU_ACCEL=kvm: KVM instead of TCG, for a quicker run on a workstation; the CI runs TCG
+  ACCEL_ARGS=(-cpu qemu64)
+  [ "${LITE_QEMU_ACCEL:-tcg}" = kvm ] && ACCEL_ARGS=(-enable-kvm -cpu host)
   if [ "$SYSTEMD" = 1 ]; then
-    qemu-system-x86_64 -m 2048 -smp 2 -cpu qemu64 "${FW_ARGS[@]}" "${KERNEL_ARGS[@]}" \
+    qemu-system-x86_64 -m 2048 -smp 2 "${ACCEL_ARGS[@]}" "${FW_ARGS[@]}" "${KERNEL_ARGS[@]}" \
       -drive file="$WORK/disk.img",format=raw,if=virtio \
       -netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PORT-:80 -device virtio-net-pci,netdev=n0 \
       -display none -chardev socket,id=ser0,path="$WORK/serial.sock",server=on,wait=off -serial chardev:ser0 \
@@ -833,6 +851,330 @@ firstboot_race() {
   say "OK"; exit 0
 }
 [ -z "${LITE_QEMU_FIRSTBOOT_RUNS:-}" ] || firstboot_race "$LITE_QEMU_FIRSTBOOT_RUNS"
+
+# ---- the backup/restore round trip (LITE_QEMU_RESTORE_FROM, task 537; see the top) ----------------
+# rt_disk <image>: a fresh disk copy of <image> as the VM's disk (the test's kernel arguments in its
+# grub.cfg), the UEFI variables of the run before gone
+rt_disk() {
+  rm -f "$WORK/disk.img" "$WORK/ovmf-vars.fd"
+  cp --sparse=always "$1" "$WORK/disk.img" && truncate -s "+${LITE_QEMU_DISK_GROW:-2G}" "$WORK/disk.img" || { say "cannot copy $1 into $WORK"; exit 1; }
+  grub_patch
+}
+# rt_api <method> <path> [curl args...]: one call of the system's API with the session; the body in
+# $WORK/api.json, the HTTP code on stdout
+rt_api() {
+  rt_m=$1 rt_p=$2; shift 2
+  curl -s -o "$WORK/api.json" -w '%{http_code}' --max-time "${RT_TIMEOUT:-60}" -X "$rt_m" -H "Authorization: Bearer $SID" "$@" "$BASE$rt_p"
+}
+# rt_json <python expression over d>: reads $WORK/api.json
+rt_json() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$WORK/api.json" "$1" 2>/dev/null; }
+# rt_session <label>: the first account on a fresh system, a login on one that has it (a restored one)
+rt_session() {
+  BASE="http://127.0.0.1:$PORT"
+  for rt_route in setup login; do
+    curl -s --max-time 30 -X POST -H 'Content-Type: application/json' -d "{\"username\":\"$QU\",\"password\":\"$QP\"}" "$BASE/api/auth/v1/$rt_route" >"$WORK/login.json"
+    SID=$(sed -n 's/.*"sid":"\([^"]*\)".*/\1/p' "$WORK/login.json")
+    [ -n "$SID" ] && { say "$1: a session ($rt_route)"; return 0; }
+  done
+  fail "$1: no session (setup and login refused): $(head -c 300 "$WORK/login.json")"; return 1
+}
+# rt_hmip_none <label>: HmIP set to none as the Interfaces page writes it, when hmipserver is not up
+# (a VM has no HmIP module: on Automatic the prep step refuses HMIPServer.jar, see boot 1), and the
+# wait for hmipserver as HMServer.jar
+rt_hmip_none() {
+  R=$(guest 'systemctl is-active hmipserver')
+  case "$R" in *'| active'*) say "$1: hmipserver is up"; return 0;; esac
+  # through the Interfaces page's route (PUT /radio/connections): it stops the interface daemons
+  # before the detection runs again - a hand-made restart of occu-init-rf-hardware is refused while
+  # rfd runs on a LAN gateway
+  code=$(rt_api GET /api/system/v1/radio/connections); BIDCOS=$(rt_json '(d.get("choices") or {}).get("bidcos") or ""')
+  say "$1: HmIP set to none through PUT /api/system/v1/radio/connections (BidCos-RF stays ${BIDCOS:-auto})"
+  code=$(rt_api PUT /api/system/v1/radio/connections -H 'Content-Type: application/json' -d "{\"hmip\":\"none\",\"bidcos\":\"$BIDCOS\",\"confirm\":true}")
+  case "$code" in 200|202) ;; *) fail "$1: the connection change was refused ($code): $(head -c 300 "$WORK/api.json")"; return;; esac
+  for _ in $(seq 1 90); do
+    code=$(rt_api GET /api/system/v1/radio/connections)
+    [ "$(rt_json 'd.get("running") is None')" = True ] && break
+    sleep 2
+  done
+  say "$1: the change: $(rt_json 'str((d.get("last") or {}).get("ok", d.get("last")))' | cut -c1-200)"
+  rt_hmip_wait "$1"
+}
+rt_hmip_wait() {
+  for _ in 1 2 3 4 5 6 7; do
+    R=$(guest 'for i in $(seq 1 12); do [ "$(systemctl is-active hmipserver)" = active ] && break; sleep 5; done; systemctl is-active hmipserver')
+    case "$R" in *'| active'*) say "$1: hmipserver is up"; return 0;; esac
+  done
+  fail "$1: hmipserver did not come up: $R"
+}
+# rt_reboot_wait <label> <seconds>: the system goes down (a restore's or an import's reboot) and comes
+# back; the restore at boot takes a reboot of its own, so "back" is the health endpoint, not a count
+rt_reboot_wait() {
+  guest_close
+  http_gone "$1: waiting for the reboot" || { fail "$1: the system did not go down for its reboot"; return 1; }
+  T0=$(date +%s); H=
+  while [ $(( $(date +%s) - T0 )) -lt "$2" ]; do
+    qemu_check "$1: while waiting for the system"
+    H=$(curl -s --max-time 3 "http://127.0.0.1:$PORT/api/system/v1/health" 2>/dev/null)
+    case "$H" in *'"ok":true'*) break;; esac
+    sleep 5
+  done
+  say "$1: after $(( $(date +%s) - T0 )) s: ${H:-no answer}"
+  case "$H" in *'"ok":true'*) ;; *) fail "$1: the system did not come back within $2 s"; return 1;; esac
+  guest_open
+}
+# rt_radio_sums: the radio identity files' sha256 (or "none"), one "radio <file> <sum>" per line. rfd's
+# key store is "factory" when it is missing or empty - both mean the factory key, and the restore
+# leaves an empty one where the backup had none (2.2.0-rc.4 -> 2.2.0)
+RT_RADIO="ids keys hmip_address.conf rfd.conf"
+rt_radio_sums() {
+  guest "cd /usr/local/etc/config && for f in $RT_RADIO; do if [ \$f = keys ] && [ ! -s \$f ]; then echo \"radio \$f factory\"; elif [ -f \$f ]; then echo \"radio \$f \$(sha256sum <\$f | cut -c1-64)\"; else echo \"radio \$f none\"; fi; done" | grep -E '^  \| radio (ids|keys|hmip_address\.conf|rfd\.conf) ([0-9a-f]{64}|factory|none)$' | sed 's/^  | //'
+}
+# rt_meta_check <expected json> <label>: the store's objects (names, memberships) and room/function
+# nodes against the expectation: {"objects": {ref: {name, enums}}, "absent": [refs], "enums": {room: [ids], ...}}
+rt_meta_check() {
+  code=$(rt_api GET "/api/meta/v1/export?format=json")
+  [ "$code" = 200 ] || { fail "$2: the metadata export answered $code: $(head -c 300 "$WORK/api.json")"; return; }
+  R=$(python3 - "$1" "$WORK/api.json" <<'PY'
+import json, sys
+want, have = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+objs, bad = have.get("objects", {}), []
+for ref, w in want.get("objects", {}).items():
+    o = objs.get(ref)
+    if o is None:
+        bad.append(f"{ref} is missing"); continue
+    if o.get("name") != w["name"]:
+        bad.append(f"{ref}: name {o.get('name')!r}, want {w['name']!r}")
+    if sorted(o.get("enums", [])) != sorted(w.get("enums", [])):
+        bad.append(f"{ref}: enums {sorted(o.get('enums', []))}, want {sorted(w.get('enums', []))}")
+for ref in want.get("absent", []):
+    if ref in objs:
+        bad.append(f"{ref} should not be there")
+def ids(nodes, pre=""):
+    for n in nodes:
+        yield pre + n["id"], n.get("name")
+        yield from ids(n.get("children", []), pre + n["id"] + "/")
+for enum, w in want.get("enums", {}).items():
+    have_ids = dict(ids(have.get("enums", {}).get(enum, {}).get("tree", [])))
+    for node in (w if isinstance(w, list) else w.keys()):
+        if node not in have_ids:
+            bad.append(f"{enum}/{node} is missing")
+        elif isinstance(w, dict) and have_ids[node] != w[node]:
+            bad.append(f"{enum}/{node}: name {have_ids[node]!r}, want {w[node]!r}")
+print("meta ok" if not bad else "meta: " + "; ".join(bad))
+print(f"({len(objs)} objects in the store)")
+PY
+)
+  say "$2: $R"
+  case "$R" in 'meta ok'*) ;; *) fail "$2: the names and the taxonomy are not what was expected";; esac
+}
+# rt_common_checks <label>: occulited and hmipserver up, the boot settled with no failed unit
+rt_common_checks() {
+  R=$(guest 'systemctl is-active occulited occulited-helper | tr "\n" " "'); case "$R" in *'| active active'*) ;; *) fail "$1: occulited is not active: $R";; esac
+  rt_hmip_none "$1"
+  boot_checks "$1"
+}
+restore_roundtrip() {
+  [ "$SYSTEMD" = 1 ] || { say "FAIL: LITE_QEMU_RESTORE_FROM needs a systemd image"; exit 1; }
+  [ -f "$RESTORE_FROM" ] || { say "FAIL: LITE_QEMU_RESTORE_FROM: $RESTORE_FROM is not a file"; exit 1; }
+  QU=litetest QP=lite-qemu-test-2026
+  FX="$WORK/fixtures"
+  python3 "$(dirname "$0")/lite-qemu-restore-fixtures.py" "$FX" || { say "FAIL: the fixtures could not be written"; exit 1; }
+  N_LITE=$("$DEBUGFS" -R 'cat /VERSION' "$ROOTFS" 2>/dev/null | sed -n 's/^LITE=//p')
+  say "restore: the round trip from $(basename "$RESTORE_FROM") to $(basename "$IMG") ($N_LITE)"
+
+  # ---- 1. the previous release (N-1): names, an addon, the radio identity, a backup -----------------
+  rt_disk "$RESTORE_FROM"
+  boot "N-1"
+  guest_open
+  R=$(guest 'grep -E "^(VERSION|LITE)=" /VERSION | tr "\n" " "'); FROM_LITE=$(printf '%s\n' "$R" | sed -n 's/.*LITE=\([^ ]*\).*/\1/p' | tail -n 1)
+  say "N-1: the system says $(printf '%s\n' "$R" | grep -o 'VERSION=.*' | tail -n 1)"
+  [ -n "$FROM_LITE" ] || fail "N-1: no LITE= in its /VERSION"
+  rt_session "N-1" || return
+  rt_hmip_none "N-1"
+  say "N-1: the names and the taxonomy (PUT /api/meta/v1/import)"
+  cat >"$WORK/meta.json" <<'JSON'
+{"format": 1, "revision": 0,
+ "objects": {
+  "BidCos-RF.SYN0000001": {"name": "Heizkörper Bad"},
+  "BidCos-RF.SYN0000001:1": {"name": "Heizkörper Bad Ventil", "enums": ["room/og/bad", "function/heizung"]},
+  "HmIP-RF.0001D0000005B8:4": {"name": "Deckenlampe", "enums": ["room/eg/wohnzimmer", "function/licht"]},
+  "HmIP-RF.0001D0000005B9:1": {"name": "Küchenlicht", "enums": ["room/eg/kueche", "function/licht"]}},
+ "enums": {
+  "room": {"name": {"de": "Räume", "en": "Rooms"}, "tree": [
+   {"id": "eg", "name": "Erdgeschoss", "children": [{"id": "wohnzimmer", "name": "Wohnzimmer", "icon": "sofa"}, {"id": "kueche", "name": "Küche"}]},
+   {"id": "og", "name": "Obergeschoss", "children": [{"id": "bad", "name": "Bad"}]}]},
+  "function": {"name": {"de": "Gewerke", "en": "Functions"}, "tree": [{"id": "licht", "name": "Licht"}, {"id": "heizung", "name": "Heizung"}]}}}
+JSON
+  code=$(rt_api PUT "/api/meta/v1/import?mode=merge" -H 'Content-Type: application/json' --data-binary "@$WORK/meta.json")
+  [ "$code" = 200 ] || fail "N-1: the metadata import answered $code: $(head -c 300 "$WORK/api.json")"
+  python3 - "$WORK/meta.json" "$WORK/meta-expect.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+def ids(nodes, pre=""):
+    for n in nodes:
+        yield pre + n["id"], n["name"]
+        yield from ids(n.get("children", []), pre + n["id"] + "/")
+json.dump({"objects": {r: {"name": o["name"], "enums": o.get("enums", [])} for r, o in d["objects"].items()},
+           "enums": {e: dict(ids(v["tree"])) for e, v in d["enums"].items()}}, open(sys.argv[2], "w"))
+PY
+  rt_meta_check "$WORK/meta-expect.json" "N-1 (before the backup)"
+  say "N-1: an addon (POST /api/system/v1/addons/install, the test's own package)"
+  code=$(RT_TIMEOUT=300 rt_api POST "/api/system/v1/addons/install?wait=true" -H 'Content-Type: application/gzip' --data-binary "@$FX/addon.tar.gz")
+  say "N-1: the install answered $code: $(head -c 300 "$WORK/api.json")"
+  case "$code" in 200|201|202) ;; *) fail "N-1: the addon install was refused";; esac
+  R=$(guest "$(settle_snippet addon-litebackup.service 60)"); say "N-1: addon-litebackup.service $(printf '%s\n' "$R" | grep -o '[a-z-]* after [0-9]*s, result .*' | tail -n 1)"
+  case "$R" in *'| active after'*) ;; *) fail "N-1: the addon is not running after its install: $R";; esac
+  say "N-1: the radio identity files (synthetic: rfd's address, hmipserver's address, rfd.conf with a LAN gateway)"
+  guest 'cd /usr/local/etc/config && ls -l ids keys crypttool.cfg hmip_address.conf rfd.conf 2>&1; printf "BidCoS-Address=16754321\nSerialNumber=SYN0000538\n" >ids; printf "Adapter.1.Address=3014F5AC94000000005380AC\n" >hmip_address.conf; cp rfd.conf rfd.conf.orig 2>/dev/null || cp /etc/config_templates/rfd.conf rfd.conf.orig; { cat rfd.conf.orig; printf "\n[Interface 1]\nType = HMLGW2\nSerial Number = SYN0000539\nEncryption Key = 00000000000000000000000000000000\nIP Address = 10.0.2.201\n"; } >rfd.conf && rm -f rfd.conf.orig; sync; echo planted' >/dev/null
+  FROM_SUMS=$(rt_radio_sums); printf '%s\n' "$FROM_SUMS" | sed 's/^/  | /'
+  FROM_DATA=$(guest 'sha256sum </usr/local/addons/litebackup/data.txt | cut -c1-64' | grep -o '[0-9a-f]\{64\}' | tail -n 1)
+  [ "$FAILED" = 0 ] || return
+  say "N-1: the backup (POST /api/system/v1/backup/prepare, then its download)"
+  code=$(rt_api POST /api/system/v1/backup/prepare)
+  JOB=$(rt_json 'd["id"]')
+  [ -n "$JOB" ] && { [ "$code" = 202 ] || [ "$code" = 200 ]; } || { fail "N-1: the backup was not started ($code): $(head -c 300 "$WORK/api.json")"; return; }
+  ST=
+  for _ in $(seq 1 120); do
+    qemu_check "N-1: during the backup"
+    code=$(rt_api GET "/api/system/v1/backup/prepare/$JOB"); ST=$(rt_json 'd["state"]')
+    case "$ST" in running) sleep 5;; *) break;; esac
+  done
+  [ "$ST" = ready ] || { fail "N-1: the backup job is $ST: $(head -c 400 "$WORK/api.json")"; return; }
+  code=$(curl -s -o "$WORK/n1.sbk" -w '%{http_code}' --max-time 600 -H "Authorization: Bearer $SID" "$BASE/api/system/v1/backup?prepared=$JOB")
+  say "N-1: the backup: HTTP $code, $(stat -c %s "$WORK/n1.sbk" 2>/dev/null) bytes"
+  [ "$code" = 200 ] && tar tf "$WORK/n1.sbk" 2>/dev/null | grep -qx 'usr_local.tar.gz' || { fail "N-1: the download is no .sbk"; return; }
+  tar xOf "$WORK/n1.sbk" usr_local.tar.gz | tar tzf - >"$WORK/n1.list" 2>/dev/null
+  for p in usr/local/etc/config/ids usr/local/etc/config/hmip_address.conf usr/local/etc/config/rfd.conf usr/local/addons/litebackup/data.txt usr/local/etc/config/rc.d/litebackup; do
+    grep -qx "$p" "$WORK/n1.list" || fail "N-1: the backup lacks $p"
+  done
+  guest 'sync; systemctl --no-block poweroff' >/dev/null; guest_close
+  for _ in $(seq 1 60); do qemu_alive || break; sleep 2; done
+  qemu_stop
+  [ "$FAILED" = 0 ] || return
+
+  # ---- 2. the new image (N), fresh: restore the backup -----------------------------------------------
+  rt_disk "$IMG"
+  boot "N"
+  guest_open
+  rt_session "N (fresh)" || return
+  say "N: POST /api/system/v1/restore/check"
+  code=$(RT_TIMEOUT=300 rt_api POST /api/system/v1/restore/check -H 'Content-Type: application/octet-stream' --data-binary "@$WORK/n1.sbk")
+  R=$(rt_json '" ".join(str(x) for x in (d["file"], d["check"]["ok"], d["check"]["needs_key"], d["backup"]["kind"], d["backup"]["system"], d["backup"].get("lite_version"), [a["id"] for a in d["backup"]["addons"]]))')
+  say "N: the check answered $code: $R"
+  RFILE=${R%% *}
+  case "$code $R" in "200 restore-"*" True False openccu-lite "*litebackup*) ;; *) fail "N: the check did not take the backup as a sound openccu-lite backup with the addon: $(head -c 600 "$WORK/api.json")"; return;; esac
+  say "N: POST /api/system/v1/restore/apply"
+  code=$(RT_TIMEOUT=660 rt_api POST /api/system/v1/restore/apply -H 'Content-Type: application/json' -d "{\"file\":\"$RFILE\",\"key\":\"\",\"confirm\":true}")
+  say "N: the apply answered $code: $(rt_json 'str(d.get("rebooting")) + " " + str(d.get("key_check")) + " " + str(d.get("error", ""))')"
+  case "$code" in 200) ;; *) fail "N: the restore was not applied: $(head -c 600 "$WORK/api.json")"; return;; esac
+  rt_reboot_wait "N: the restore" 1500 || return
+  R=$(guest 'grep -E "^LITE=" /VERSION; ls /usr/local/.doBackupRestore 2>&1 | tail -n 1'); say "N (restored): $(printf '%s\n' "$R" | grep -o 'LITE=.*' | tail -n 1)"
+  case "$R" in *"LITE=$N_LITE"*) ;; *) fail "N (restored): /VERSION is not N's ($N_LITE): $R";; esac
+  rt_session "N (restored)" || return
+  rt_meta_check "$WORK/meta-expect.json" "N (restored)"
+  code=$(rt_api GET /api/system/v1/addons)
+  case "$(cat "$WORK/api.json")" in *'"id":"litebackup"'*) say "N (restored): litebackup is in the addon list";; *) fail "N (restored): litebackup is not in the addon list ($code)";; esac
+  R=$(guest "$(settle_snippet addon-litebackup.service 90)"); say "N (restored): addon-litebackup.service $(printf '%s\n' "$R" | grep -o '[a-z-]* after [0-9]*s, result .*' | tail -n 1)"
+  case "$R" in *'| active after'*) ;; *) fail "N (restored): the addon is not running: $R";; esac
+  R=$(guest 'echo "sleepers=$(pgrep -f "sleep 100537" | wc -l) data=$(sha256sum </usr/local/addons/litebackup/data.txt | cut -c1-64)"')
+  case "$R" in *"sleepers=1 data=$FROM_DATA"*) ;; *) fail "N (restored): the addon's program does not run once, or its data differ: $R";; esac
+  TO_SUMS=$(rt_radio_sums)
+  if [ "$TO_SUMS" = "$FROM_SUMS" ]; then say "N (restored): the radio identity files are byte-equal to N-1's ($(printf '%s\n' "$FROM_SUMS" | awk '$3 != "none" {printf "%s ", $2}'))"
+  else fail "N (restored): the radio identity files differ from N-1's:"; printf 'N-1:\n%s\nN:\n%s\n' "$FROM_SUMS" "$TO_SUMS" | sed 's/^/  | /'; fi
+  rt_common_checks "N (restored)"
+  guest 'sync; systemctl --no-block poweroff' >/dev/null; guest_close
+  for _ in $(seq 1 60); do qemu_alive || break; sleep 2; done
+  qemu_stop
+  [ "$FAILED" = 0 ] || return
+
+  # ---- 3. N fresh again: a CCU3 backup (synthetic) through the device import ------------------------
+  rt_disk "$IMG"
+  boot "N, the CCU3 backup"
+  guest_open
+  rt_session "N (fresh, CCU3)" || return
+  # the factory key's signature of the inner archive, as createBackup.sh writes it: from the guest's crypttool
+  up_port=$((PORT + 1))
+  ( cd "$FX" && exec python3 -m http.server --bind 127.0.0.1 "$up_port" >/dev/null 2>&1 ) &
+  UP_HTTP=$!
+  for _ in $(seq 1 20); do curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$up_port/" && break; sleep 1; done
+  R=$(guest "wget -q -O /tmp/ccu3-usr_local.tar.gz http://10.0.2.2:$up_port/ccu3-usr_local.tar.gz && echo \"sig=\$(/bin/crypttool -s -t 0 </tmp/ccu3-usr_local.tar.gz)\"")
+  kill "$UP_HTTP" 2>/dev/null; UP_HTTP=
+  SIG=$(printf '%s\n' "$R" | sed -n 's/.*sig=\([0-9A-Fa-f]\{32\}\)$/\1/p' | tail -n 1)
+  [ -n "$SIG" ] || { fail "N (CCU3): crypttool gave no signature: $R"; return; }
+  python3 "$(dirname "$0")/lite-qemu-restore-fixtures.py" --sbk "$FX" "$SIG" || { fail "N (CCU3): the .sbk could not be assembled"; return; }
+  code=$(RT_TIMEOUT=300 rt_api POST /api/system/v1/restore/check -H 'Content-Type: application/octet-stream' --data-binary "@$FX/ccu3.sbk")
+  R=$(rt_json '" ".join(str(x) for x in (d["file"], d["check"]["ok"], d["check"]["needs_key"], d["check"]["has_rega"], d["backup"]["kind"], d["backup"]["system"]))')
+  say "N (CCU3): the check answered $code: $R"
+  RFILE=${R%% *}
+  case "$code $R" in "200 restore-"*" True False True ccu CCU3") ;; *) fail "N (CCU3): the check did not take the file as a sound CCU3 backup with a ReGa database: $(head -c 600 "$WORK/api.json")"; return;; esac
+  code=$(rt_api POST /api/system/v1/restore/apply -H 'Content-Type: application/json' -d "{\"file\":\"$RFILE\",\"key\":\"\",\"confirm\":true}")
+  R=$(rt_json 'd.get("error")'); say "N (CCU3): a restore of it answers $code $R (a CCU backup is imported, not restored)"
+  [ "$code $R" = "422 not_openccu_lite" ] || fail "N (CCU3): the restore of a CCU backup was not refused with not_openccu_lite"
+  code=$(rt_api GET "/api/system/v1/restore/devices?file=$RFILE")
+  say "N (CCU3): the devices view answered $code: $(rt_json '"kind=%s importable=%s address=%s" % (d["kind"], d["target"]["importable"], d["backup"]["bidcos_rf"]["address"])')"
+  code=$(RT_TIMEOUT=660 rt_api POST /api/system/v1/restore/import-devices -H 'Content-Type: application/json' -d "{\"file\":\"$RFILE\",\"confirm\":true}")
+  say "N (CCU3): the import answered $code: $(rt_json '"rebooting=%s names=%s written=%s" % (d.get("rebooting"), d.get("names"), d.get("imported", {}).get("written"))')"
+  case "$code" in 200) ;; *) fail "N (CCU3): the device import failed: $(head -c 600 "$WORK/api.json")"; return;; esac
+  if [ "$(rt_json 'd.get("rebooting")')" = True ]; then rt_reboot_wait "N (CCU3): the import" 900 || return
+  else say "N (CCU3): the import did not reboot by itself; rebooting"; guest 'systemctl --no-block reboot' >/dev/null; rt_reboot_wait "N (CCU3): the import" 900 || return; fi
+  rt_session "N (CCU3, imported)" || return
+  rt_meta_check "$FX/ccu3-expect.json" "N (CCU3, imported)"
+  # ids and hmip_address.conf byte-equal. rfd.conf: the system adapts the local module section to
+  # its hardware at every start (upstream's S61rfd, here: no module) and adds the one line D-29 puts
+  # into every rfd.conf ("Listen IP = 127.0.0.1": rfd on the loopback alone); outside the local
+  # section it is the backup's - every global line, and the LAN gateway's section byte for byte
+  R="$(rt_radio_sums)
+$(guest 'echo "B64""BEGIN"; base64 /usr/local/etc/config/rfd.conf; echo "B64""END"' | sed -n '/^  | B64BEGIN$/,/^  | B64END$/p' | sed 's/^  | //' | grep -v '^B64')"
+  python3 - "$FX/ccu3-expect.json" "$R" <<'PY' >"$WORK/ccu3-radio.txt"
+import base64, json, re, sys
+exp = json.load(open(sys.argv[1]))
+want, lines = exp["radio"], sys.argv[2].splitlines()
+have = {l.split()[1]: l.split()[2] for l in lines if l.startswith("radio ")}
+bad = [f"{f}: {have.get(f)}" for f in ("ids", "hmip_address.conf") if have.get(f) != want[f]]
+try:
+    conf = base64.b64decode("".join(l for l in lines if not l.startswith("radio "))).decode()
+except Exception as e:
+    conf = ""; bad.append(f"rfd.conf could not be read: {e}")
+def sections(text):
+    out, cur = {"": []}, ""
+    for l in text.split("\n"):
+        m = re.match(r"^\[Interface ([0-9]+)\]", l)
+        if m:
+            cur = m.group(1); out[cur] = []
+        out[cur].append(l)
+    return {k: "\n".join(v).rstrip("\n") for k, v in out.items()}
+b, s = sections(exp["rfd_conf"]), sections(conf)
+glob = [l for l in s.get("", "").split("\n")]
+for l in b[""].split("\n"):
+    if l.strip() and l not in glob:
+        bad.append(f"rfd.conf lost the global line {l!r}")
+if glob.count("Listen IP = 127.0.0.1") != 1:
+    bad.append("rfd.conf has not exactly one Listen IP = 127.0.0.1")
+for k in b:
+    if k not in ("", "0") and s.get(k) != b[k]:
+        bad.append(f"rfd.conf's [Interface {k}] is not the backup's: {s.get(k)!r}")
+print("radio ok (ids and hmip_address.conf byte-equal; rfd.conf the backup's but for the local module section and the loopback line)" if not bad else "radio differs: " + "; ".join(bad))
+PY
+  say "N (CCU3, imported): $(cat "$WORK/ccu3-radio.txt")"
+  case "$(cat "$WORK/ccu3-radio.txt")" in 'radio ok'*) ;; *) fail "N (CCU3, imported): the backup's radio identity files are not on the system as the import must leave them"
+    guest 'cd /usr/local/etc/config && for f in ids rfd.conf hmip_address.conf; do echo "== $f"; sed -n l $f; done';; esac
+  rt_common_checks "N (CCU3, imported)"
+  guest 'sync; systemctl --no-block poweroff' >/dev/null; guest_close
+  for _ in $(seq 1 60); do qemu_alive || break; sleep 2; done
+  qemu_stop
+}
+if [ -n "$RESTORE_FROM" ]; then
+  restore_roundtrip
+  oom_report
+  if [ "$FAILED" != 0 ]; then say "FAIL: the backup/restore round trip"; exit 1; fi
+  if [ -n "${LITE_QEMU_RESTORE_PASS:-}" ]; then
+    say "restore: the pass record $LITE_QEMU_RESTORE_PASS (the image's sha256)"
+    printf 'version=%s\nimage_sha256=%s\nfrom=%s\nat=%s\n' "$N_LITE" "$(sha256sum "$IMG" | cut -c1-64)" "$FROM_LITE" "$(date -Iseconds)" >"$LITE_QEMU_RESTORE_PASS.tmp" \
+      && mv -f "$LITE_QEMU_RESTORE_PASS.tmp" "$LITE_QEMU_RESTORE_PASS" || { say "FAIL: cannot write $LITE_QEMU_RESTORE_PASS"; exit 1; }
+  fi
+  say "OK (backup on $FROM_LITE, restored on $N_LITE; a CCU3 backup imported)"; exit 0
+fi
+
 
 boot "boot 1"
 # the HTTP checks the Docker boot test of the dropped OCI product made (task 142, D-94): a fresh
