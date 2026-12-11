@@ -48,6 +48,6 @@ rpi4-hm-cfg-usb-2-fresh crRFD.conf 1!d;s|.*|(deviation 18)|
 rpi4-lgw-only-userfs daemons s|^hmipserver: .*|hmipserver: (deviation 18)|
 rpi4-lgw-only-userfs crRFD.conf 1!d;s|.*|(deviation 18)|
 #
-# 12 (proposed): a BidCos-Wired entry in InterfacesList.xml when hs485d runs; upstream on lite never
-# writes one (the CCU WebUI's wired page did)
-* interfaces /^BidCos-Wired|/d
+# (12, a BidCos-Wired entry in InterfacesList.xml when hs485d runs, is gone with D-128: the file
+# holds the radio interfaces only, occulited lists BidCos-Wired itself, and the plan writes the
+# template's cut as upstream's chain does, so no case needs an allow line for it.)

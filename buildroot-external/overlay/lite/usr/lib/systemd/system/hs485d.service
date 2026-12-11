@@ -30,8 +30,9 @@ Description=BidCos-Wired Interface
 # and key change first. Independent of the radio module and of multimacd.
 After=occu-init-hs485d.service occu-set-lgw-key.service occu-clock-valid.service
 # Wants=, not After= alone - a start outside a boot (a gateway added on the Interfaces
-# page, `systemctl start hs485d`) has to pull the loader's init pass in, which is what writes the
-# BidCos-Wired entry of /etc/config/InterfacesList.xml.
+# page, `systemctl start hs485d`) has to pull the init unit in, which renders /var/etc/hs485d.conf.
+# -dw: the loader never writes InterfacesList.xml (it holds the radios only; occulited lists
+# BidCos-Wired itself).
 Wants=occu-init-hs485d.service occu-clock-valid.service
 ConditionPathExists=/run/occulite/radio/hs485d.enabled
 StartLimitIntervalSec=0

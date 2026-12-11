@@ -112,7 +112,10 @@ unit_has hmipserver.service "ExecStopPost=-+/usr/bin/occulited radio stopped hmi
 unit_lacks multimacd.service "ExecStopPost=-+/usr/bin/occulited radio stopped multimacd"
 unit_has occu-init-rf-hardware.service "ExecStart=/usr/bin/occulited radio run"
 unit_has occu-init-rf-hardware.service "ExecStop=/usr/bin/occulited radio stop"
-unit_has occu-init-hs485d.service 'ExecStart=/bin/hs485dLoader -l ${LOGLEVEL_HS485D} -ds -dd /var/etc/hs485d.conf'
+# D-128: InterfacesList.xml holds the radios only - no loader pass that writes BidCos-Wired into it
+unit_has occu-init-hs485d.service 'ExecStart=/usr/bin/occulited radio prep hs485d'
+unit_nomatch occu-init-hs485d.service '^ExecStart.*hs485dLoader' "occu-init-hs485d: no loader pass writes InterfacesList.xml"
+unit_has hs485d.service 'ExecStart=/bin/hs485dLoader -l ${LOGLEVEL_HS485D} -dw /var/etc/hs485d.conf'
 unit_has occu-init-hs485d.service "ConditionPathExists=/run/occulite/radio/hs485d.enabled"
 unit_has occu-interface-clock.service "ExecCondition=/usr/bin/systemctl is-active --quiet rfd.service"
 unit_has occu-radio-shadow-check.service "ExecStart=/usr/bin/occulited radio check"

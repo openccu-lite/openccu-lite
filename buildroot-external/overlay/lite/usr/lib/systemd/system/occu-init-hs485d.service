@@ -1,6 +1,9 @@
 # openccu-lite: the wired interface's initialisation. Replaces the daemon-start half of upstream's
-# S49hs485d: the loader's init pass (-ds -dd) over the configuration the radio detection rendered
-# into /var/etc/hs485d.conf, as root, before hs485d.service starts the daemon (-dw) confined.
+# S49hs485d: /var/etc/hs485d.conf rendered from /etc/config/hs485d.conf, as root, before
+# hs485d.service starts the daemon (-dw) confined. Upstream's loader init pass (-ds -dd) is not
+# run: all it does is write a BidCos-Wired entry into /etc/config/InterfacesList.xml, and that
+# file holds the radio interfaces only - hmipserver asks every BidCos-style entry there
+# for its devices and links. occulited lists BidCos-Wired itself while this marker exists.
 # Only when the plan runs hs485d (a wired interface in hs485d.conf): the marker is the condition.
 [Unit]
 Description=Wired interface configuration
@@ -10,14 +13,11 @@ ConditionPathExists=/run/occulite/radio/hs485d.enabled
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-EnvironmentFile=-/run/occulite/radio/hs485d.env
-Environment=LOGLEVEL_HS485D=5
-# the init pass reads /var/etc/hs485d.conf, which the boot's radio run renders - and does
-# not render on a system that had no wired interface when it booted. prep writes it from the
-# current /etc/config/hs485d.conf, so a gateway added while the system runs needs no reboot.
-ExecStartPre=/usr/bin/occulited radio prep hs485d
+# the boot's radio run renders /var/etc/hs485d.conf - and does not render it on a system that had
+# no wired interface when it booted. prep writes it from the current /etc/config/hs485d.conf, so a
+# gateway added while the system runs needs no reboot.
 ExecStartPre=-/usr/libexec/occu/lite-psplash boot S49hs485d
-ExecStart=/bin/hs485dLoader -l ${LOGLEVEL_HS485D} -ds -dd /var/etc/hs485d.conf
+ExecStart=/usr/bin/occulited radio prep hs485d
 ExecStartPost=-/usr/libexec/occu/lite-psplash done S49hs485d
 KillMode=control-group
 UMask=0002
