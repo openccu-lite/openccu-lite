@@ -69,7 +69,10 @@ for f in "$IMG_DIR"/*.conf; do
 done
 
 # the flush wait: done when no journal file is left in RAM - journald removes the runtime journal
-# but keeps /run/log/journal itself, so waiting for the directory ran into the limit on every boot
+# but keeps /run/log/journal itself, so waiting for the directory ran into the limit on every boot.
+# "No wait" is proven by a budget of zero steps (exit 0 then means the first look found nothing),
+# not by wall-clock seconds: a busy runner took 3 s for a call that never slept. The bounds of the
+# cases that do wait are only there to catch a wait that ignores its limit.
 R="$T/run-journal"
 flush_case() {
   name=$1 steps=$2 want=$3 maxs=$4
@@ -80,13 +83,14 @@ flush_case() {
   else echo "FAIL $name: want exit $want within ${maxs}s, got exit $rc after ${took}s"; fails=$((fails+1)); fi
 }
 rm -rf "$R"; mkdir -p "$R"
-flush_case "the directory stays, the files are gone: no wait" 50 0 1
+flush_case "the directory stays, the files are gone: no wait" 0 0 60
 rm -rf "$R"
-flush_case "no runtime journal at all: no wait"               50 0 1
+flush_case "no runtime journal at all: no wait"               0 0 60
 mkdir -p "$R/0123456789abcdef"; : > "$R/0123456789abcdef/system.journal"
-flush_case "a file that stays: the limit, and a failure"       5 1 3
+flush_case "a file left: a budget of zero steps fails at once" 0 1 60
+flush_case "a file that stays: the limit, and a failure"       5 1 60
 ( sleep 1; rm -rf "$R/0123456789abcdef" ) &
-flush_case "the files go while waiting: the wait ends"        50 0 4
+flush_case "the files go while waiting: the wait ends"       600 0 60
 wait
 
 # B-216: one journal file, not one per user - nine active 4M files filled SystemMaxUse=32M on the VM
