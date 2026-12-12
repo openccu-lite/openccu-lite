@@ -2,4 +2,4 @@
 # go mod vendor with Go 1.27.4, repacked by support/download/helpers mk_tar_gz; buildroot names a Go
 # package's vendored archive <name>-go2.tar.gz). Bump together
 # with OCCULITED_VERSION.
-sha256  e948ac27dd5d9f07258adc548b89fc1c454f77e0eba87eda5819e094efb89efb  occulited-100e7483e13eb05326d46da013a40775ed0ec13d-go2.tar.gz
+sha256  1df42f73479568d22db992735223308e0339258e58095cfabf92d59b1d5f37e9  occulited-492a141983eb1ef28b0917329dfdb85cd08c8bdc-go2.tar.gz

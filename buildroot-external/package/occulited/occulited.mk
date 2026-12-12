@@ -11,7 +11,7 @@
 #
 ################################################################################
 
-OCCULITED_VERSION = 100e7483e13eb05326d46da013a40775ed0ec13d
+OCCULITED_VERSION = 492a141983eb1ef28b0917329dfdb85cd08c8bdc
 OCCULITED_SITE = $(call github,openccu-lite,occulited,$(OCCULITED_VERSION))
 OCCULITED_LICENSE = GPL-3.0-only
 OCCULITED_LICENSE_FILES = LICENSE
