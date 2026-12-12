@@ -8,6 +8,7 @@
 # 1b. board/lite/hb-devices-guard.sh (task 521): OpenCCU-Base#414's homebrew device files, faked
 #    (#414 is not merged) - an hb-*/hb_* description in /firmware, an hb- picture, an HB- type or
 #    hb- picture in DEVDB.tcl stop the build; an image without them, and "hb" inside a name, pass.
+#    The wired homebrew names (hbw-*/hbw_*, task 592) stop it as well; the stock hmw_* pass.
 # 2. rootfs-patches/lite_series.py refuses a series with a section on anything but those files and
 #    the homematic Tcl package, and an empty patch; the real series passes (tasks 388, 389) and is
 #    empty since OpenCCU-Base 3.89.12 carries OpenCCU's rootfs patches (task 459).
@@ -94,6 +95,11 @@ hb_target; echo png >"$T/t/www/config/img/devices/250/hb-cdl-6.png"; hb_stops "h
 hb_target; echo png >"$T/t/www/config/img/devices/50/hb-cdl-6_thumb.png"; hb_stops "hb-devices-guard: a thumbnail"
 hb_target; printf 'set DEV_LIST [list HM-LC-Sw1-Pl HB-CDL-6]\n' >"$T/t/www/config/devdescr/DEVDB.tcl"; hb_stops "hb-devices-guard: an HB- device type in DEVDB.tcl"
 hb_target; printf 'array set DEV_PATHS [list X {{250 "/config/img/devices/250/hb-cdl-6.png"}}]\n' >"$T/t/www/config/devdescr/DEVDB.tcl"; hb_stops "hb-devices-guard: an hb- picture named in DEVDB.tcl"
+hb_target; mkdir -p "$T/t/firmware/hs485types"; echo x >"$T/t/firmware/hs485types/hbw_lc_bl-4.xml"; hb_stops "hb-devices-guard: a wired homebrew hbw_lc_bl-4.xml in /firmware/hs485types (task 592)"
+hb_target; mkdir -p "$T/t/firmware/hs485types"; echo x >"$T/t/firmware/hs485types/HBW-LC-Sw-12.xml"; hb_stops "hb-devices-guard: an upper-case HBW- name"
+hb_target; echo png >"$T/t/www/config/img/devices/250/hbw-1w-t10.png"; hb_stops "hb-devices-guard: an hbw- picture"
+hb_target; printf 'set DEV_LIST [list HMW-IO-12-Sw7-DR HBW-LC-Sw-8]\n' >"$T/t/www/config/devdescr/DEVDB.tcl"; hb_stops "hb-devices-guard: an HBW- device type in DEVDB.tcl"
+hb_target; mkdir -p "$T/t/firmware/hs485types"; echo x >"$T/t/firmware/hs485types/hmw_io_12_sw7_dr.xml"; hb_passes "hb-devices-guard: the stock wired descriptions pass"
 hb_target; echo x >"$T/t/firmware/rftypes/hm-hb-like.xml"; echo png >"$T/t/www/config/img/devices/250/42_hb-not-first.png"; printf 'set DEV_LIST [list HM-HB-X MY_HB-Y]\n' >"$T/t/www/config/devdescr/DEVDB.tcl"; hb_passes "hb-devices-guard: hb inside a name is not a homebrew device"
 
 # --- 2. lite_series.py

@@ -30,10 +30,11 @@ licenses/
 # tcl_homematic - except the WebUI and the daemons openccu-lite does not ship: hss_led (occulited
 # drives the status LED), eq3configd (occulited answers the discovery), ssdpd (occulited
 # announces the system). Nor the homebrew devices' descriptions (hb-*.xml, hb_*.xml under
-# src/devicetypes, OpenCCU-Base#414): openccu-lite takes them as an addon, lite-addon-homebrew
-# (task 521); the same exclusion is on the pictures and device descriptions below, and
+# src/devicetypes, OpenCCU-Base#414, and the wired homebrew devices' hbw-*/hbw_* should upstream
+# ever add them to hs485types): openccu-lite takes them as an addon, lite-addon-homebrew (tasks
+# 521, 592); the same exclusion is on the pictures and device descriptions below, and
 # board/lite/hb-devices-guard.sh stops a build whose image holds one all the same
-regex:^src/(?!(webui|hss_led|eq3configd|ssdpd)/)(?!devicetypes/(?:[^/]+/)*(?i:hb)[-_][^/]*$)
+regex:^src/(?!(webui|hss_led|eq3configd|ssdpd)/)(?!devicetypes/(?:[^/]+/)*(?i:hbw?)[-_][^/]*$)
 
 # installed as they are: /etc, /firmware
 etc/
@@ -53,9 +54,9 @@ opt/HmIP/
 # /www and serves read-only: the device pictures, the device descriptions with the two scripts that
 # generate DEVDB.tcl from them, as OpenCCU's build does, the WebUI's translations and its
 # stringtable. Nothing else of the WebUI.
-# (the homebrew devices' hb-* pictures and descriptions excepted, task 521: see src/ above)
-regex:^src/webui/www/config/img/devices/(?!(?:[^/]+/)*(?i:hb)[-_][^/]*$)
-regex:^src/webui/www_source/config/devdescr/(?!(?:[^/]+/)*(?i:hb)[-_][^/]*$)
+# (the homebrew devices' hb-*/hbw-* pictures and descriptions excepted, tasks 521, 592: see src/ above)
+regex:^src/webui/www/config/img/devices/(?!(?:[^/]+/)*(?i:hbw?)[-_][^/]*$)
+regex:^src/webui/www_source/config/devdescr/(?!(?:[^/]+/)*(?i:hbw?)[-_][^/]*$)
 src/webui/www_source/create_devdb_tcl.tcl
 src/webui/www_source/utf82ansi.py
 regex:^src/webui/www/webui/js/lang/[^/]+/translate\.lang[^/]*\.js$

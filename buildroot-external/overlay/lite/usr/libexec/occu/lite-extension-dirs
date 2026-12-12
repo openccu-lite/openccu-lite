@@ -4,10 +4,13 @@
 # An addon that brings device descriptions for devices the image does not know links them into
 # /firmware/rftypes, and rfd reads that directory at its start. Its device pictures belong at the
 # CCU's URLs /config/img/devices/{50,250}, which lighttpd serves from /www/config/img/devices/{50,250}
-# (occulited places a confined addon's declared device data there as root). On a CCU the addon's
-# script wrote there by remounting / read-write around the write. No addon unit here has
+# (occulited places a confined addon's declared device data there as root). The BidCos-Wired
+# descriptions of devices the image does not know (homebrew wired devices, HBW) belong in
+# /firmware/hs485types, which hs485d reads at its start like rfd its directory. On a CCU
+# the addon's script wrote there by remounting / read-write around the write. No addon unit here has
 # CAP_SYS_ADMIN any more (the remount answers "permission denied" and the script goes on), so each
-# directory in DIRS is made writable at boot instead - before rfd reads it and before the addons write to it:
+# directory in DIRS is made writable at boot instead - before rfd and hs485d read it and before the
+# addons write to it:
 #
 #   overlay   where the kernel has overlayfs: lower = the image's directory, upper and work on the
 #             userfs under STATE/<name>/. A firmware update brings new image files in the lower
@@ -18,7 +21,8 @@
 #             addons added there is kept.
 #
 # STATE/<name> is a directory's state: rfd's /firmware/rftypes keeps the name rftypes it has had
-# since D-66, every other directory its path with the slashes as dashes (www-config-img-devices-50).
+# since D-66, every other directory its path with the slashes as dashes (firmware-hs485types,
+# www-config-img-devices-50).
 #
 # The image's names are written to STATE/<name>/image-names before the mount hides the lower
 # directory, so occulited can tell an addon's addition from a replaced or removed image file.
@@ -27,7 +31,8 @@
 # once did) is undone at the next boot - a whiteout in the upper layer for an image name is deleted,
 # a missing file in the copy is copied again. A replaced image file (a regular file or a link with
 # an image name in the upper layer, a link in the copy) is left: an addon may mean it. `reset`
-# removes those too - after unmounting - and mounts again; rfd is restarted by whoever called it.
+# removes those too - after unmounting - and mounts again; rfd (hs485d for /firmware/hs485types) is
+# restarted by whoever called it.
 #
 # Actions:
 #   start                 mount every directory in DIRS (what the unit runs)
@@ -43,7 +48,7 @@ set -u
 umask 022
 
 ROOT=${OCCU_EXT_ROOT:-}
-DIRS=${OCCU_EXT_DIRS:-/firmware/rftypes /www/config/img/devices/50 /www/config/img/devices/250}
+DIRS=${OCCU_EXT_DIRS:-/firmware/rftypes /firmware/hs485types /www/config/img/devices/50 /www/config/img/devices/250}
 STATE=${OCCU_EXT_STATE:-/usr/local/etc/config/extensions}
 FORCE_MODE=${OCCU_EXT_MODE:-}
 MOUNTINFO=${OCCU_EXT_MOUNTINFO:-/proc/self/mountinfo}

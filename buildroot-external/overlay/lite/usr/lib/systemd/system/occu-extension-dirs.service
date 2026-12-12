@@ -1,9 +1,11 @@
 # openccu-lite: writable extension directories on the read-only system partition -
-# /firmware/rftypes, where an addon links the device descriptions of devices the image does not
-# know, and /www/config/img/devices/{50,250}, the pictures of such devices at the CCU's URLs
+# /firmware/rftypes and /firmware/hs485types, where an addon links the device descriptions of radio
+# and wired devices the image does not know (rfd and hs485d read them at their start), and
+# /www/config/img/devices/{50,250}, the pictures of such devices at the CCU's URLs
 # (occulited places an addon's declared device data there). An overlay on the userfs (or, on a
-# kernel without overlayfs, a copy on the userfs bound over the directory), mounted before rfd reads the directory and before the addons write to it. No addon
-# unit has CAP_SYS_ADMIN, so an addon script's `mount -o remount,rw /` is refused - and not needed.
+# kernel without overlayfs, a copy on the userfs bound over the directory), mounted before rfd and
+# hs485d read the directories and before the addons write to them. No addon unit
+# has CAP_SYS_ADMIN, so an addon script's `mount -o remount,rw /` is refused - and not needed.
 # The image's own files are back at every boot whatever an addon removed; occulited's Interfaces
 # page resets the directory to the image (lite-extension-dirs reset).
 [Unit]
@@ -11,7 +13,7 @@ Description=Writable extension directories for addons
 # after the userfs is final (resize, factory reset, restore) and /var exists
 After=occu-init-system.service
 RequiresMountsFor=/usr/local
-Before=rfd.service occu-addons.service
+Before=rfd.service hs485d.service occu-addons.service
 ConditionPathExists=/firmware/rftypes
 
 [Service]

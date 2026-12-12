@@ -166,5 +166,18 @@ printf '40 20 0:50 / /www/config/img/devices/50 rw - overlay overlay rw\n' > "$T
 run reset /www/config/img/devices/50 > /dev/null 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(sed -n 1p "$CALLS")" = "umount $PIC/50" ] && ok "a picture directory can be reset" || bad "picture reset rc=$rc calls=$(cat "$CALLS")"
 
+# --- hs485d's descriptions (task 592): /firmware/hs485types, state named by the path ----------------
+fresh_root; with_overlay; not_mounted
+HS="$R/firmware/hs485types"
+mkdir -p "$HS"; echo '<device/>' > "$HS/hmw_io_12_sw7_dr.xml"
+out=$(run start 2>&1); rc=$?
+[ "$rc" = 0 ] && ok "start with /firmware/hs485types exits 0" || bad "hs485types start exits $rc: $out"
+HST="$R/usr/local/etc/config/extensions/firmware-hs485types"
+[ -d "$HST/upper" ] && [ "$(cat "$HST/image-names")" = hmw_io_12_sw7_dr.xml ] && ok "hs485d's directory's state is firmware-hs485types" || bad "hs485types state: $(ls -R "$R/usr/local/etc/config/extensions")"
+grep -qxF "mount -t overlay overlay -o lowerdir=$HS,upperdir=$HST/upper,workdir=$HST/work $HS" "$CALLS" && ok "/firmware/hs485types gets its overlay" || bad "calls: $(cat "$CALLS")"
+printf '41 20 0:51 / /firmware/hs485types rw - overlay overlay rw\n' > "$T/mountinfo"; : > "$CALLS"
+run reset /firmware/hs485types > /dev/null 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(sed -n 1p "$CALLS")" = "umount $HS" ] && ok "/firmware/hs485types can be reset" || bad "hs485types reset rc=$rc calls=$(cat "$CALLS")"
+
 [ "$fails" = 0 ] && echo "lite-extension-dirs: all checks passed" || echo "lite-extension-dirs: $fails check(s) failed"
 [ "$fails" = 0 ]

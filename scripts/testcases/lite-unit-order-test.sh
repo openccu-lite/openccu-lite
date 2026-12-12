@@ -102,10 +102,10 @@ grep -qx 'ConditionPathExists=/run/occulite/radio/hs485d.enabled' "$U/occu-init-
 grep -qx 'ExecCondition=/usr/bin/systemctl is-active --quiet rfd.service' "$U/occu-interface-clock.service" && ok "occu-interface-clock only while rfd is active (skipped, not failed)" || bad "occu-interface-clock.service must carry ExecCondition=/usr/bin/systemctl is-active --quiet rfd.service"
 grep -q '^ConditionPathExists=/run/occulite/radio/rfd.enabled' "$U/occu-interface-clock.service" && bad "occu-interface-clock.service conditions on rfd's plan marker (planned is not running)" || ok "occu-interface-clock does not condition on rfd's plan marker"
 
-# the writable extension directories: after the userfs is final, before rfd reads /firmware/rftypes
-# and before the addons write there
+# the writable extension directories: after the userfs is final, before rfd reads /firmware/rftypes,
+# hs485d /firmware/hs485types (task 592) and before the addons write there
 need occu-extension-dirs.service occu-init-system.service
-for d in rfd.service occu-addons.service; do
+for d in rfd.service hs485d.service occu-addons.service; do
   if before occu-extension-dirs.service | grep -qx "$d"; then ok "occu-extension-dirs before $d"; else bad "occu-extension-dirs.service must order before $d"; fi
 done
 never occu-extension-dirs.service occu-network.service network.target lighttpd.service occulited.service
